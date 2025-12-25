@@ -168,3 +168,40 @@ Expected output:
 ```
 
 **From now on, use `--profile idp-management-terraform` for all AWS CLI commands.**
+
+### Step 3: GitLab Setup
+
+#### Step 3.1: Create GitLab Project
+
+1. Log in to your GitLab instance
+2. Create a new project
+3. Note the project ID (Settings → General → Project ID)
+
+#### Step 3.2: Create Project Access Token
+
+1. Navigate to your GitLab project → Settings → Access Tokens
+2. Create a new token:
+   - Token name: `Terraform State Backend`
+   - Role: `Maintainer`
+   - Scopes: `api`
+3. Create token and save it securely
+
+#### Step 3.3: Export GitLab Environment Variables
+
+```bash
+# Add to ~/.env for persistence
+export GITLAB_URL="https://gitlab.homelab.local"
+export GITLAB_PROJECT_ID="123"  # Your project ID
+export GITLAB_TOKEN="glpat-xxxxxxxxxxxx"  # Your project access token
+
+# Source env file
+source ~/.env
+```
+
+#### Step 3.4: Test GitLab API Access
+
+```bash
+curl -H "PRIVATE-TOKEN: $GITLAB_TOKEN" "$GITLAB_URL/api/v4/projects/$GITLAB_PROJECT_ID"
+```
+
+Expected: JSON response with project details
