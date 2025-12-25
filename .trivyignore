@@ -1,0 +1,9 @@
+# .trivyignore - Trivy security scanner exceptions
+#
+# Add Trivy vulnerability IDs here to ignore specific findings
+# Format: One ID per line
+#
+# Example:
+# AVD-AWS-0001  # Ignore specific AWS vulnerability
+
+# Currently no exceptions defined
