@@ -1,0 +1,51 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "Bootstrap IAM role for Terraform to manage AWS landing zone infrastructure"
+
+Parameters:
+  AccountId:
+    Type: String
+    Description: AWS Account ID for the management account
+    AllowedPattern: '^\d{12}$'
+
+Resources:
+  TerraformExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: TerraformExecutionRole
+      Description: IAM role for Terraform to deploy AWS Organizations, IAM Identity Center, CloudTrail, and cross-account roles
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowAssumeFromManagementAccount
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:aws:iam::${AccountId}:root"
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref AccountId
+
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AdministratorAccess
+
+      Tags:
+        - Key: Name
+          Value: TerraformExecutionRole
+        - Key: Purpose
+          Value: Terraform AWS Landing Zone Bootstrap
+        - Key: ManagedBy
+          Value: CloudFormation
+
+Outputs:
+  TerraformExecutionRoleArn:
+    Description: ARN of the Terraform execution role
+    Value: !GetAtt TerraformExecutionRole.Arn
+    Export:
+      Name: !Sub "${AWS::StackName}-TerraformExecutionRoleArn"
+
+  TerraformExecutionRoleName:
+    Description: Name of the Terraform execution role
+    Value: !Ref TerraformExecutionRole
+    Export:
+      Name: !Sub "${AWS::StackName}-TerraformExecutionRoleName"
