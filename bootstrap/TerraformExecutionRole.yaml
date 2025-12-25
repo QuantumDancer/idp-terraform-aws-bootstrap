@@ -22,9 +22,6 @@ Resources:
             Principal:
               AWS: !Sub "arn:aws:iam::${AccountId}:root"
             Action: sts:AssumeRole
-            Condition:
-              StringEquals:
-                sts:ExternalId: !Ref AccountId
 
       ManagedPolicyArns:
         - arn:aws:iam::aws:policy/AdministratorAccess

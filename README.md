@@ -27,34 +27,72 @@ The landing zone is designed to be long-lived while workloads (EKS clusters, dat
 4. Follow the wizard to set up an MFA device (Authenticator app or hardware token)
 5. Verify MFA is working
 
-#### Step 1.2: Configure AWS CLI with Root Credentials
+#### Step 1.2 Enable IAM Identity Center
 
-**IMPORTANT**: We'll use direct access to the root account only for the CloudFormation bootstrap.
+1. Navigate to IAM Identity Center
+2. Make sure you are in the correct region. I've chosen `eu-central-2` (Zurich), because this is the closest to me.
+3. Click on "Enbale".
+
+#### Step 1.3 Create IAM Identity Center User
+
+1. Go to IAM Identity Center console
+2. Users → Add user:
+   - Username: your email or name
+   - Email: your email
+   - First/Last name
+   - Send email with password setup instructions (or set password manually)
+3. Permission sets → Create permission set:
+   - Use "AdministratorAccess" predefined set
+4. AWS accounts → Assign users:
+   - Select your account -> Assign users or groups
+   - Select your new user
+   - Select "AdministratorAccess" permission set
+
+#### Step 1.4: Configure AWS CLI with Administrator Access
+
+Add the following configurtion to `~/.aws/config`
+
+```ini
+[sso-session sso-idp]
+sso_start_url = <AWS access portal URL>
+sso_region = eu-central-2
+sso_registration_scopes = sso:account:access
+
+[profile idp-management-root]
+sso_session = sso-idp
+sso_account_id = <management-account-id>
+sso_role_name = AdministratorAccess
+region = eu-central-2
+output = json
+```
+
+Then, run
 
 ```bash
-# Configure AWS CLI
-aws login
-# AWS Region [us-east-1]: us-east-1
-# In the browser, log in to your AWS account with the root account
+aws sso login --profile idp-management-root
+```
 
-# Test credentials
-aws sts get-caller-identity
+Test credentials with
+
+```bash
+aws sts get-caller-identity --profile idp-management-root
+
 ```
 
 Expected output:
 
 ```json
 {
-  "UserId": "123456789012",
+  "UserId": "ABCDEFGHIJKLMNOPQRSTU:UserName",
   "Account": "123456789012",
-  "Arn": "arn:aws:iam::123456789012:root"
+  "Arn": "arn:aws:sts::123456789012:assumed-role/AWSReservedSSO_AdministratorAccess_1234567890abcdef/UserName"
 }
 ```
 
-### Step 1.3: Note Your Account ID
+### Step 1.5: Note Your Account ID
 
 ```bash
-export AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+export AWS_ACCOUNT_ID=$(aws sts get-caller-identity --profile idp-management-root --query Account --output text)
 echo "Management Account ID: $AWS_ACCOUNT_ID"
 ```
 
@@ -67,6 +105,7 @@ cd bootstrap/
 
 # Deploy CloudFormation stack
 aws cloudformation create-stack \
+  --profile idp-management-root \
   --stack-name terraform-bootstrap \
   --template-body file://TerraformExecutionRole.yaml \
   --parameters ParameterKey=AccountId,ParameterValue=$AWS_ACCOUNT_ID \
@@ -74,13 +113,58 @@ aws cloudformation create-stack \
 
 # Wait for stack creation (takes ~2 minutes)
 aws cloudformation wait stack-create-complete \
+  --profile idp-management-root \
   --stack-name terraform-bootstrap
 
 # Verify stack creation
 aws cloudformation describe-stacks \
+  --profile idp-management-root \
   --stack-name terraform-bootstrap \
   --query 'Stacks[0].StackStatus' \
   --output text
 ```
 
 Expected output: `CREATE_COMPLETE`
+
+#### Step 2.2: Verify TerraformExecutionRole Role
+
+```bash
+# Get role ARN
+aws cloudformation describe-stacks \
+  --profile idp-management-root \
+  --stack-name terraform-bootstrap \
+  --query 'Stacks[0].Outputs[?OutputKey==`TerraformExecutionRoleArn`].OutputValue' \
+  --output text
+```
+
+Expected output: `arn:aws:iam::123456789012:role/TerraformExecutionRole`
+
+#### Step 2.3: Test Assuming TerraformExecutionRole Role
+
+Add the following configuration to `~/.aws/config`:
+
+```ini
+[profile idp-management-terraform]
+role_arn = arn:aws:iam::<management-account-id>:role/TerraformExecutionRole
+source_profile = idp-management-root
+region = eu-central-2
+output = json
+```
+
+Test role assumption
+
+```bash
+aws sts get-caller-identity --profile idp-management-terraform
+```
+
+Expected output:
+
+```json
+{
+  "UserId": "AIDACKCEVSQ6C2EXAMPLE:botocore-session-1234567890",
+  "Account": "887675945040",
+  "Arn": "arn:aws:sts::123456789012:assumed-role/TerraformExecutionRole/botocore-session-123456790"
+}
+```
+
+**From now on, use `--profile idp-management-terraform` for all AWS CLI commands.**
