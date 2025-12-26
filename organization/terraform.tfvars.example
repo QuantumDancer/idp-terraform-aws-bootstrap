@@ -1,9 +1,9 @@
-# Management account
-management_account_id = "123456789012"
-
 # AWS Organization
 organization_id = "o-1234567"
 
 # AWS region configuration
 aws_region  = "eu-central-2"
-home_region = "eu-central-2"
+
+# Account email addresses
+dev_account_email  = "aws+idp-dev@domain.ch"
+prod_account_email = "aws+idp-prod@domain.ch"
