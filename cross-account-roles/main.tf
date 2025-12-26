@@ -32,6 +32,7 @@ resource "aws_cloudformation_stack_set" "terraform_execution_role" {
   # Parameters passed to the CloudFormation template
   parameters = {
     ManagementAccountId = var.management_account_id
+    Region              = var.aws_region
   }
 
   # CloudFormation template that creates the IAM role

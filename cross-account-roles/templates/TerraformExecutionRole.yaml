@@ -7,6 +7,11 @@ Parameters:
     Description: AWS Account ID of the Management account
     AllowedPattern: '^\d{12}$'
 
+  Region:
+    Type: String
+    Description: AWS Region for IAM Identity Center
+    Default: eu-central-1
+
 Resources:
   TerraformExecutionRole:
     Type: AWS::IAM::Role
@@ -17,16 +22,16 @@ Resources:
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
-          - Sid: AllowAssumeFromManagementAccount
+          - Sid: AllowAssumeFromManagementAccountSSORoles
             Effect: Allow
             Principal:
               AWS: !Sub "arn:aws:iam::${ManagementAccountId}:root"
             Action: sts:AssumeRole
-          - Sid: AllowAssumeFromPlatformEngineer
-            Effect: Allow
-            Principal:
-              AWS: !Sub "arn:aws:iam::${ManagementAccountId}:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_PlatformEngineer_*"
-            Action: sts:AssumeRole
+            Condition:
+              StringLike:
+                "aws:PrincipalArn":
+                  - !Sub "arn:aws:iam::${ManagementAccountId}:role/aws-reserved/sso.amazonaws.com/${Region}/AWSReservedSSO_OrganizationAdmin_*"
+                  - !Sub "arn:aws:iam::${ManagementAccountId}:role/aws-reserved/sso.amazonaws.com/${Region}/AWSReservedSSO_PlatformEngineer_*"
 
       ManagedPolicyArns:
         - arn:aws:iam::aws:policy/AdministratorAccess

@@ -7,3 +7,8 @@ aws_region  = "eu-central-1"
 # Account email addresses
 dev_account_email  = "aws+idp-dev@domain.ch"
 prod_account_email = "aws+idp-prod@domain.ch"
+
+# Budget alerts
+budget_notification_email = "aws+budgets@domain.ch"
+dev_budget_limit          = 20
+prod_budget_limit         = 50

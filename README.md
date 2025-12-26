@@ -588,3 +588,75 @@ aws logs describe-log-streams \
   --query 'logStreams[*].[logStreamName,lastEventTime]' \
   --output table
 ```
+
+### Step 7: Deploy Budget Module
+
+The budget module creates AWS Budgets for all three accounts (Management, DEV, and PROD) with email notifications when spending exceeds defined thresholds.
+This provides cost monitoring and alerts to prevent unexpected AWS charges.
+
+**Prerequisites:**
+
+- Organization module must be deployed (Step 4 completed)
+- Cross-account-roles module must be deployed (Step 5 completed)
+
+#### Step 7.1: Configure Terraform Variables
+
+Navigate to the budget module directory:
+
+```bash
+cd ../budget/
+```
+
+Copy the example variables file and configure it:
+
+```bash
+cp terraform.tfvars.example terraform.tfvars
+```
+
+Edit `terraform.tfvars` with your values:
+
+```hcl
+# AWS Configuration
+aws_region = "eu-central-1"
+
+# Budget Configuration
+budget_notification_email = "aws-budget-alerts@yourdomain.com"
+management_budget_limit   = 10  # USD per month
+dev_budget_limit          = 20  # USD per month
+prod_budget_limit         = 50  # USD per month
+
+# GitLab remote state to access upstream modules
+gitlab_url        = "https://gitlab.homelab.local"
+gitlab_project_id = "123"
+gitlab_token      = "glpat-xxxxxxxxxxxx"
+```
+
+**Notes:**
+
+- Budget limits are in USD and represent monthly thresholds
+- Notifications are sent when actual spending exceeds 100% of the limit
+- All three accounts will use the same notification email address
+
+#### Step 7.2: Initialize Terraform with GitLab Backend
+
+Run the initialization script:
+
+```bash
+./terraform_init.sh
+```
+
+This configures the GitLab HTTP backend with state name `budget`.
+
+#### Step 7.3: Review and Apply the Configuration
+
+```bash
+terraform plan
+terraform apply
+```
+
+This will:
+
+1. Create a monthly budget for the Management account
+2. Create a monthly budget for the DEV account (via cross-account role)
+3. Create a monthly budget for the PROD account (via cross-account role)
+4. Configure email notifications for all budgets

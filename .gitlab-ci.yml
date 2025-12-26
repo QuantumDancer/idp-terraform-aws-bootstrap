@@ -61,7 +61,7 @@ tflint:
 
       # Run tflint on all modules
       TFLINT_FAILED=0
-      for module_dir in organization cross-account-roles cloudtrail iam-identity-center; do
+      for module_dir in organization cross-account-roles cloudtrail iam-identity-center budget; do
         if [ -d "$module_dir" ]; then
           echo ""
           echo "==================================================================="
