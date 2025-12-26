@@ -205,3 +205,112 @@ curl -H "PRIVATE-TOKEN: $GITLAB_TOKEN" "$GITLAB_URL/api/v4/projects/$GITLAB_PROJ
 ```
 
 Expected: JSON response with project details
+
+### Step 4: Deploy Organization Module
+
+The organization module creates the AWS Organization structure, organizational units (OUs), member accounts (DEV and PROD), service control policies (SCPs), and budget alerts.
+
+#### Step 4.1: Configure Terraform Variables
+
+Navigate to the organization module directory:
+
+```bash
+cd organization/
+```
+
+Copy the example variables file and configure it:
+
+```bash
+cp terraform.tfvars.example terraform.tfvars
+```
+
+Edit `terraform.tfvars` with your values:
+
+```hcl
+# AWS Organization
+organization_id = "o-xxxxxxxxxx"
+
+# AWS region configuration
+aws_region = "eu-central-2"  # Zurich (or your preferred region)
+
+# Account email addresses (must be unique)
+dev_account_email  = "aws-idp-dev@yourdomain.com"
+prod_account_email = "aws-idp-prod@yourdomain.com"
+
+# Budget alerts
+budget_notification_email = "aws-idp-management@yourdomain.com"
+dev_budget_limit          = 20   # CHF per month
+prod_budget_limit         = 50   # CHF per month
+```
+
+**Get your organization ID:**
+
+```bash
+aws organizations describe-organization \
+  --profile idp-management-terraform \
+  --query 'Organization.Id' \
+  --output text
+```
+
+#### Step 4.2: Initialize Terraform with GitLab Backend
+
+Run the initialization script:
+
+```bash
+./terraform_init.sh
+```
+
+#### Step 4.4: Review and apply the Configuration
+
+```bash
+terraform plan
+terraform apply
+```
+
+#### Step 4.5: Verify Organization Structure
+
+Verify the organization was created successfully:
+
+```bash
+# List all accounts
+aws organizations list-accounts \
+  --profile idp-management-terraform \
+  --query 'Accounts[*].[Name,Id,Status]' \
+  --output table
+
+# List organizational units (root level - should show only Workloads)
+ROOT_ID=$(aws organizations list-roots --profile idp-management-terraform --query 'Roots[0].Id' --output text)
+echo "Root level OUs:"
+aws organizations list-organizational-units-for-parent \
+  --profile idp-management-terraform \
+  --parent-id $ROOT_ID \
+  --query 'OrganizationalUnits[*].[Name,Id]' \
+  --output table
+
+# List OUs under Workloads (should show NonProd and Prod)
+WORKLOADS_OU_ID=$(aws organizations list-organizational-units-for-parent \
+  --profile idp-management-terraform \
+  --parent-id $ROOT_ID \
+  --query 'OrganizationalUnits[?Name==`Workloads`].Id' \
+  --output text)
+echo "OUs under Workloads:"
+aws organizations list-organizational-units-for-parent \
+  --profile idp-management-terraform \
+  --parent-id $WORKLOADS_OU_ID \
+  --query 'OrganizationalUnits[*].[Name,Id]' \
+  --output table
+
+# List SCPs
+aws organizations list-policies \
+  --profile idp-management-terraform \
+  --filter SERVICE_CONTROL_POLICY \
+  --query 'Policies[*].[Name,Id,Description]' \
+  --output table
+```
+
+Expected:
+
+- 3 accounts: Management (root), idp-dev, idp-prod
+- Root level OUs: Workloads
+- OUs under Workloads: NonProd, Prod
+- 8 SCPs: DenyLeaveOrganization, RegionRestriction, DenyRootUserActions, etc.
