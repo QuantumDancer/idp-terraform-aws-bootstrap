@@ -22,12 +22,11 @@ Resources:
             Principal:
               AWS: !Sub "arn:aws:iam::${ManagementAccountId}:root"
             Action: sts:AssumeRole
-          # TODO: Add IAM Identity Center PlatformEngineer role after creating iam-identity-center module
-          # - Sid: AllowAssumeFromPlatformEngineer
-          #   Effect: Allow
-          #   Principal:
-          #     AWS: !Sub "arn:aws:iam::${ManagementAccountId}:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_PlatformEngineer_*"
-          #   Action: sts:AssumeRole
+          - Sid: AllowAssumeFromPlatformEngineer
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:aws:iam::${ManagementAccountId}:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_PlatformEngineer_*"
+            Action: sts:AssumeRole
 
       ManagedPolicyArns:
         - arn:aws:iam::aws:policy/AdministratorAccess

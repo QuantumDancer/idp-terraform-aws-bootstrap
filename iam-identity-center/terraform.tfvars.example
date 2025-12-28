@@ -1,0 +1,8 @@
+# AWS Configuration
+aws_region             = "eu-central-1"
+management_account_id  = "123456789012"
+
+# GitLab remote state to access upstream modules
+gitlab_url        = "https://gitlab.homelab.local"
+gitlab_project_id = "123"
+gitlab_token      = "glpat-xxxxxxxxxxxx"

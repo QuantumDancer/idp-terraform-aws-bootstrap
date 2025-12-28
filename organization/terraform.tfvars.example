@@ -2,7 +2,7 @@
 organization_id = "o-1234567"
 
 # AWS region configuration
-aws_region  = "eu-central-2"
+aws_region  = "eu-central-1"
 
 # Account email addresses
 dev_account_email  = "aws+idp-dev@domain.ch"

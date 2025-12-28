@@ -30,10 +30,13 @@ The landing zone is designed to be long-lived while workloads (EKS clusters, dat
 #### Step 1.2 Enable IAM Identity Center
 
 1. Navigate to IAM Identity Center
-2. Make sure you are in the correct region. I've chosen `eu-central-2` (Zurich), because this is the closest to me.
+2. Make sure you are in the correct region. I've chosen `eu-central-1` (Frankfurt).
 3. Click on "Enbale".
 
-**Note: I've had some issues enableing the eu-central-2 region for the workload accounts. Therefore, workloads are deployed to eu-central-1, which is activated automatically.**
+**Note: Originally, I've wanted to create the IAM Identity Center in eu-central-2 (Zurich).**
+**I've encountered some issues with this, because this is an opt-in region, and I couldn't figure out how to automatically opt in to this region in the workload accounts.**
+**Without opt in, permission sets would not deploy in the workload accounts.**
+**Therefore, I've deployed everything in the eu-central-1 (Frankfurt) region, which is a default region.**
 
 #### Step 1.3 Create IAM Identity Center User
 
@@ -55,13 +58,13 @@ The landing zone is designed to be long-lived while workloads (EKS clusters, dat
 Add the following configurtion to `~/.aws/config`
 
 ```ini
-[sso-session sso-idp]
+[sso-session idp]
 sso_start_url = <AWS access portal URL>
-sso_region = eu-central-2
+sso_region = eu-central-1
 sso_registration_scopes = sso:account:access
 
-[profile idp-management-root]
-sso_session = sso-idp
+[profile idp-personal-account]
+sso_session = idp
 sso_account_id = <management-account-id>
 sso_role_name = AdministratorAccess
 region = eu-central-1
@@ -71,13 +74,13 @@ output = json
 Then, run
 
 ```bash
-aws sso login --profile idp-management-root
+aws sso login --profile idp-personal-account
 ```
 
 Test credentials with
 
 ```bash
-aws sts get-caller-identity --profile idp-management-root
+aws sts get-caller-identity --profile idp-personal-account
 
 ```
 
@@ -94,7 +97,7 @@ Expected output:
 ### Step 1.5: Note Your Account ID
 
 ```bash
-export AWS_ACCOUNT_ID=$(aws sts get-caller-identity --profile idp-management-root --query Account --output text)
+export AWS_ACCOUNT_ID=$(aws sts get-caller-identity --profile idp-personal-account --query Account --output text)
 echo "Management Account ID: $AWS_ACCOUNT_ID"
 ```
 
@@ -107,7 +110,7 @@ cd bootstrap/
 
 # Deploy CloudFormation stack
 aws cloudformation create-stack \
-  --profile idp-management-root \
+  --profile idp-personal-account \
   --stack-name terraform-bootstrap \
   --template-body file://TerraformExecutionRole.yaml \
   --parameters ParameterKey=AccountId,ParameterValue=$AWS_ACCOUNT_ID \
@@ -115,12 +118,12 @@ aws cloudformation create-stack \
 
 # Wait for stack creation (takes ~2 minutes)
 aws cloudformation wait stack-create-complete \
-  --profile idp-management-root \
+  --profile idp-personal-account \
   --stack-name terraform-bootstrap
 
 # Verify stack creation
 aws cloudformation describe-stacks \
-  --profile idp-management-root \
+  --profile idp-personal-account \
   --stack-name terraform-bootstrap \
   --query 'Stacks[0].StackStatus' \
   --output text
@@ -133,7 +136,7 @@ Expected output: `CREATE_COMPLETE`
 ```bash
 # Get role ARN
 aws cloudformation describe-stacks \
-  --profile idp-management-root \
+  --profile idp-personal-account \
   --stack-name terraform-bootstrap \
   --query 'Stacks[0].Outputs[?OutputKey==`TerraformExecutionRoleArn`].OutputValue' \
   --output text
@@ -148,7 +151,7 @@ Add the following configuration to `~/.aws/config`:
 ```ini
 [profile idp-management-terraform]
 role_arn = arn:aws:iam::<management-account-id>:role/TerraformExecutionRole
-source_profile = idp-management-root
+source_profile = idp-personal-account
 region = eu-central-1
 output = json
 ```
@@ -390,63 +393,51 @@ aws cloudformation describe-stack-set \
   --stack-set-name TerraformExecutionRole \
   --query 'StackSet.[StackSetName,Status,Description]' \
   --output table
-
-# List stack instances
-aws cloudformation list-stack-instances \
-  --profile idp-management-terraform \
-  --stack-set-name TerraformExecutionRole \
-  --query 'Summaries[*].[Account,Region,Status]' \
-  --output table
 ```
 
-Expected output:
+#### Step 5.5: Clean up manually configured accessAdministratorAccess
 
-- StackSet Status: `ACTIVE`
-- 2 stack instances (one for DEV account, one for PROD account)
-- Instance Status: `CURRENT`
+1. Add your user that you have created in Step 1.3 to the `OrganizationAdmins` and `PlatformEngineers` groups.
+2. Remove the `AdministratorAccess` permission set from the management account.
+3. Delete the `AdministratorAccess` permission set.
 
-#### Step 5.5: Configure AWS CLI Profiles for Member Accounts
+#### Step 5.6: Configure AWS CLI Profiles for Member Accounts
 
-Add profiles for DEV and PROD accounts to `~/.aws/config`:
+Update the profile for the management account and add profiles for DEV and PROD accounts in `~/.aws/config`:
 
 ```ini
-[profile idp-dev-terraform]
-role_arn = arn:aws:iam::<dev-account-id>:role/TerraformExecutionRole
-source_profile = idp-management-root
+# Management account - OrganizationAdmin role
+[profile idp-management-platform]
+sso_session = idp
+sso_account_id = <management-account-id>
+sso_role_name = OrganizationAdmin
 region = eu-central-1
-output = json
 
-[profile idp-prod-terraform]
-role_arn = arn:aws:iam::<prod-account-id>:role/TerraformExecutionRole
-source_profile = idp-management-root
+# DEV account - PlatformEngineer role
+[profile idp-dev-platform]
+sso_session = idp
+sso_account_id = <dev-account-id>
+sso_role_name = PlatformEngineer
 region = eu-central-1
-output = json
+
+# PROD account - PlatformEngineer role
+[profile idp-prod-platform]
+sso_session = idp
+sso_account_id = <prod-account-id>
+sso_role_name = PlatformEngineer
+region = eu-central-1
 ```
 
-**Get account IDs:**
-
-```bash
-aws organizations list-accounts \
-  --profile idp-management-terraform \
-  --query 'Accounts[?Name==`idp-dev`].Id' \
-  --output text
-
-aws organizations list-accounts \
-  --profile idp-management-terraform \
-  --query 'Accounts[?Name==`idp-prod`].Id' \
-  --output text
-```
-
-#### Step 5.6: Test Cross-Account Access
+#### Step 5.7: Test Cross-Account Access
 
 Verify Terraform can assume roles in member accounts:
 
 ```bash
 # Test DEV account access
-aws sts get-caller-identity --profile idp-dev-terraform
+aws sts get-caller-identity --profile idp-dev-platform
 
 # Test PROD account access
-aws sts get-caller-identity --profile idp-prod-terraform
+aws sts get-caller-identity --profile idp-prod-platform
 ```
 
 Expected output for each:
@@ -466,15 +457,15 @@ Check that the role exists with correct permissions:
 ```bash
 # Check DEV account
 aws iam get-role \
-  --profile idp-dev-terraform \
-  --role-name TerraformExecutionRole \
+  --profile idp-dev-platform \
+  --role-name $(aws sts get-caller-identity --profile idp-dev-platform --query 'Arn' --output text | cut -d'/' -f2) \
   --query 'Role.[RoleName,Description,MaxSessionDuration]' \
   --output table
 
 # Check attached policies
 aws iam list-attached-role-policies \
-  --profile idp-dev-terraform \
-  --role-name TerraformExecutionRole \
+  --profile idp-dev-platform \
+  --role-name $(aws sts get-caller-identity --profile idp-dev-platform --query 'Arn' --output text | cut -d'/' -f2) \
   --query 'AttachedPolicies[*].[PolicyName,PolicyArn]' \
   --output table
 ```
@@ -483,4 +474,3 @@ Expected:
 
 - Role Name: `TerraformExecutionRole`
 - Attached Policy: `AdministratorAccess`
-- Max Session Duration: `3600` seconds (1 hour)
