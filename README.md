@@ -33,6 +33,8 @@ The landing zone is designed to be long-lived while workloads (EKS clusters, dat
 2. Make sure you are in the correct region. I've chosen `eu-central-2` (Zurich), because this is the closest to me.
 3. Click on "Enbale".
 
+**Note: I've had some issues enableing the eu-central-2 region for the workload accounts. Therefore, workloads are deployed to eu-central-1, which is activated automatically.**
+
 #### Step 1.3 Create IAM Identity Center User
 
 1. Go to IAM Identity Center console
@@ -62,7 +64,7 @@ sso_registration_scopes = sso:account:access
 sso_session = sso-idp
 sso_account_id = <management-account-id>
 sso_role_name = AdministratorAccess
-region = eu-central-2
+region = eu-central-1
 output = json
 ```
 
@@ -147,7 +149,7 @@ Add the following configuration to `~/.aws/config`:
 [profile idp-management-terraform]
 role_arn = arn:aws:iam::<management-account-id>:role/TerraformExecutionRole
 source_profile = idp-management-root
-region = eu-central-2
+region = eu-central-1
 output = json
 ```
 
@@ -231,7 +233,7 @@ Edit `terraform.tfvars` with your values:
 organization_id = "o-xxxxxxxxxx"
 
 # AWS region configuration
-aws_region = "eu-central-2"  # Zurich (or your preferred region)
+aws_region = "eu-central-1"  # Frankfurt (choose your preferred region)
 
 # Account email addresses (must be unique)
 dev_account_email  = "aws-idp-dev@yourdomain.com"
@@ -314,3 +316,171 @@ Expected:
 - Root level OUs: Workloads
 - OUs under Workloads: NonProd, Prod
 - 8 SCPs: DenyLeaveOrganization, RegionRestriction, DenyRootUserActions, etc.
+
+### Step 5: Deploy Cross-Account Roles Module
+
+The cross-account-roles module deploys the TerraformExecutionRole to member accounts (DEV and PROD) using CloudFormation StackSets.
+This role allows Terraform to provision infrastructure in the member accounts.
+
+**Prerequisites:**
+
+- Organization module must be deployed (Step 4 completed)
+- Member accounts (idp-dev and idp-prod) must exist
+
+#### Step 5.1: Configure Terraform Variables
+
+Navigate to the cross-account-roles module directory:
+
+```bash
+cd ../cross-account-roles/
+```
+
+Copy the example variables file and configure it:
+
+```bash
+cp terraform.tfvars.example terraform.tfvars
+```
+
+Edit `terraform.tfvars` with your values:
+
+```hcl
+# AWS Configuration
+aws_region            = "eu-central-1"
+management_account_id = "123456789012"  # Your management account ID
+
+# GitLab remote state to access upstream modules
+gitlab_url        = "https://gitlab.homelab.local"
+gitlab_project_id = "123"
+gitlab_token      = "glpat-xxxxxxxxxxxx"
+```
+
+**Note:** The `management_account_id` should be the same as `$AWS_ACCOUNT_ID` from Step 1.5.
+
+#### Step 5.2: Initialize Terraform with GitLab Backend
+
+Run the initialization script:
+
+```bash
+./terraform_init.sh
+```
+
+This configures the GitLab HTTP backend with state name `cross-account-roles`.
+
+#### Step 5.3: Review and Apply the Configuration
+
+```bash
+terraform plan
+terraform apply
+```
+
+This will:
+
+1. Create a CloudFormation StackSet named `TerraformExecutionRole`
+2. Deploy stack instances to NonProd and Prod OUs
+3. Create the `TerraformExecutionRole` IAM role in DEV and PROD accounts
+
+#### Step 5.4: Verify StackSet Deployment
+
+Check StackSet creation:
+
+```bash
+# Get StackSet details
+aws cloudformation describe-stack-set \
+  --profile idp-management-terraform \
+  --stack-set-name TerraformExecutionRole \
+  --query 'StackSet.[StackSetName,Status,Description]' \
+  --output table
+
+# List stack instances
+aws cloudformation list-stack-instances \
+  --profile idp-management-terraform \
+  --stack-set-name TerraformExecutionRole \
+  --query 'Summaries[*].[Account,Region,Status]' \
+  --output table
+```
+
+Expected output:
+
+- StackSet Status: `ACTIVE`
+- 2 stack instances (one for DEV account, one for PROD account)
+- Instance Status: `CURRENT`
+
+#### Step 5.5: Configure AWS CLI Profiles for Member Accounts
+
+Add profiles for DEV and PROD accounts to `~/.aws/config`:
+
+```ini
+[profile idp-dev-terraform]
+role_arn = arn:aws:iam::<dev-account-id>:role/TerraformExecutionRole
+source_profile = idp-management-root
+region = eu-central-1
+output = json
+
+[profile idp-prod-terraform]
+role_arn = arn:aws:iam::<prod-account-id>:role/TerraformExecutionRole
+source_profile = idp-management-root
+region = eu-central-1
+output = json
+```
+
+**Get account IDs:**
+
+```bash
+aws organizations list-accounts \
+  --profile idp-management-terraform \
+  --query 'Accounts[?Name==`idp-dev`].Id' \
+  --output text
+
+aws organizations list-accounts \
+  --profile idp-management-terraform \
+  --query 'Accounts[?Name==`idp-prod`].Id' \
+  --output text
+```
+
+#### Step 5.6: Test Cross-Account Access
+
+Verify Terraform can assume roles in member accounts:
+
+```bash
+# Test DEV account access
+aws sts get-caller-identity --profile idp-dev-terraform
+
+# Test PROD account access
+aws sts get-caller-identity --profile idp-prod-terraform
+```
+
+Expected output for each:
+
+```json
+{
+  "UserId": "AIDACKCEVSQ6C2EXAMPLE:botocore-session-1234567890",
+  "Account": "123456789012",
+  "Arn": "arn:aws:sts::123456789012:assumed-role/TerraformExecutionRole/botocore-session-1234567890"
+}
+```
+
+#### Step 5.7: Verify IAM Role in Member Accounts
+
+Check that the role exists with correct permissions:
+
+```bash
+# Check DEV account
+aws iam get-role \
+  --profile idp-dev-terraform \
+  --role-name TerraformExecutionRole \
+  --query 'Role.[RoleName,Description,MaxSessionDuration]' \
+  --output table
+
+# Check attached policies
+aws iam list-attached-role-policies \
+  --profile idp-dev-terraform \
+  --role-name TerraformExecutionRole \
+  --query 'AttachedPolicies[*].[PolicyName,PolicyArn]' \
+  --output table
+```
+
+Expected:
+
+- Role Name: `TerraformExecutionRole`
+- Attached Policy: `AdministratorAccess`
+- Max Session Duration: `3600` seconds (1 hour)

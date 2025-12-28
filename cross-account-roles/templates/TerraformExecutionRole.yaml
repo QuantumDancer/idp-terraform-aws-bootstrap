@@ -1,0 +1,52 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "TerraformExecutionRole for cross-account infrastructure provisioning"
+
+Parameters:
+  ManagementAccountId:
+    Type: String
+    Description: AWS Account ID of the Management account
+    AllowedPattern: '^\d{12}$'
+
+Resources:
+  TerraformExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: TerraformExecutionRole
+      Description: IAM role for Terraform to provision infrastructure in member accounts
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowAssumeFromManagementAccount
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:aws:iam::${ManagementAccountId}:root"
+            Action: sts:AssumeRole
+          # TODO: Add IAM Identity Center PlatformEngineer role after creating iam-identity-center module
+          # - Sid: AllowAssumeFromPlatformEngineer
+          #   Effect: Allow
+          #   Principal:
+          #     AWS: !Sub "arn:aws:iam::${ManagementAccountId}:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_PlatformEngineer_*"
+          #   Action: sts:AssumeRole
+
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AdministratorAccess
+
+      Tags:
+        - Key: Name
+          Value: TerraformExecutionRole
+        - Key: ManagedBy
+          Value: CloudFormation-StackSet
+        - Key: Purpose
+          Value: Terraform infrastructure provisioning
+        - Key: Module
+          Value: cross-account-roles
+        - Key: Project
+          Value: idp-landing-zone
+
+Outputs:
+  TerraformExecutionRoleArn:
+    Description: ARN of the Terraform execution role
+    Value: !GetAtt TerraformExecutionRole.Arn
+    Export:
+      Name: TerraformExecutionRole-Arn

@@ -38,11 +38,11 @@ resource "aws_organizations_policy" "deny_leave_org" {
 }
 
 # Policy 2: Region Restriction
-# Restricts AWS operations to approved regions (eu-central-2 + us-east-1)
+# Restricts AWS operations to approved regions (home region + us-east-1)
 # Uses NotAction to exempt global services (IAM, Organizations, Route53, etc.)
 resource "aws_organizations_policy" "region_restriction" {
   name        = "RegionRestriction"
-  description = "Restrict AWS operations to approved regions (eu-central-2, us-east-1)"
+  description = "Restrict AWS operations to approved regions (home region, us-east-1)"
   type        = "SERVICE_CONTROL_POLICY"
 
   content = jsonencode({
@@ -71,7 +71,7 @@ resource "aws_organizations_policy" "region_restriction" {
         Condition = {
           StringNotEquals = {
             "aws:RequestedRegion" = [
-              var.aws_region, # eu-central-2 (home region)
+              var.aws_region, # Home region
               "us-east-1"     # Required for some global services
             ]
           }
@@ -88,23 +88,34 @@ resource "aws_organizations_policy" "region_restriction" {
 }
 
 # Policy 3: Deny Root User Actions
-# Blocks root user from performing actions in member accounts
+# Blocks direct root user login to member accounts
+# Exception: Allows AssumeRoot/RootSession via IAM Identity Center
+# Uses aws:AssumedRoot condition key to differentiate between:
+#   - Direct root login (aws:AssumedRoot is null) → DENIED
+#   - AssumeRoot session (aws:AssumedRoot exists) → ALLOWED
+# Reference: https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRoot.html
 resource "aws_organizations_policy" "deny_root_user" {
   name        = "DenyRootUserActions"
-  description = "Block root user from performing actions in member accounts"
+  description = "Block direct root user login (allows AssumeRoot/RootSession via IAM Identity Center)"
   type        = "SERVICE_CONTROL_POLICY"
 
   content = jsonencode({
     Version = "2012-10-17"
     Statement = [
       {
-        Sid      = "DenyRootUserActions"
+        Sid      = "DenyDirectRootUserAccess"
         Effect   = "Deny"
         Action   = "*"
         Resource = "*"
         Condition = {
-          StringLike = {
+          ArnLike = {
+            # Match root user ARN
             "aws:PrincipalArn" = ["arn:aws:iam::*:root"]
+          }
+          # Deny when aws:AssumedRoot is null (i.e., NOT an AssumeRoot session)
+          # This blocks direct root login but allows RootSession
+          Null = {
+            "aws:AssumedRoot" = "true"
           }
         }
       }

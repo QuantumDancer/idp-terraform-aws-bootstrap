@@ -1,7 +1,7 @@
 variable "aws_region" {
   description = "Primary AWS region for the organization"
   type        = string
-  default     = "eu-central-2"
+  default     = "eu-central-1"
 }
 
 variable "organization_id" {
