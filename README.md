@@ -474,3 +474,117 @@ Expected:
 
 - Role Name: `TerraformExecutionRole`
 - Attached Policy: `AdministratorAccess`
+
+### Step 6: Deploy CloudTrail Module
+
+The cloudtrail module creates an organization-wide CloudTrail trail that logs API activity across all accounts in the organization.
+This provides audit logging, security analysis, and compliance capabilities.
+
+**Prerequisites:**
+
+- Organization module must be deployed (Step 4 completed)
+
+#### Step 6.1: Configure Terraform Variables
+
+Navigate to the cloudtrail module directory:
+
+```bash
+cd ../cloudtrail/
+```
+
+Copy the example variables file and configure it:
+
+```bash
+cp terraform.tfvars.example terraform.tfvars
+```
+
+Edit `terraform.tfvars` with your values:
+
+```hcl
+# AWS Configuration
+aws_region            = "eu-central-1"
+management_account_id = "123456789012"  # Your management account ID
+
+# CloudTrail Configuration
+trail_name         = "idp-organization-trail"
+s3_bucket_name     = "idp-cloudtrail-logs"
+log_retention_days = 90
+```
+
+**Note:**
+
+- The `management_account_id` should be the same as `$AWS_ACCOUNT_ID` from Step 1.5
+- The management account ID is used as suffix for the S3 bucket name to ensure that it is globally unique
+
+#### Step 6.2: Initialize Terraform with GitLab Backend
+
+Run the initialization script:
+
+```bash
+./terraform_init.sh
+```
+
+This configures the GitLab HTTP backend with state name `cloudtrail`.
+
+#### Step 6.3: Review and Apply the Configuration
+
+```bash
+terraform plan
+terraform apply
+```
+
+This will:
+
+1. Create an S3 bucket for CloudTrail logs with encryption and lifecycle policies
+2. Create a CloudWatch Logs group for real-time log analysis
+3. Create the organization trail that logs all management events
+4. Configure log file validation for tamper detection
+
+#### Step 6.4: Verify CloudTrail Deployment
+
+Check that the trail was created successfully:
+
+```bash
+# Get trail status
+aws cloudtrail get-trail-status \
+  --profile idp-management-platform \
+  --name idp-organization-trail \
+  --query '[IsLogging,LatestDeliveryTime]' \
+  --output table
+
+# Describe the trail
+aws cloudtrail describe-trails \
+  --profile idp-management-platform \
+  --trail-name-list idp-organization-trail \
+  --query 'trailList[0].[Name,S3BucketName,IsMultiRegionTrail,IsOrganizationTrail]' \
+  --output table
+```
+
+Expected:
+
+- `IsLogging`: `true`
+- `IsMultiRegionTrail`: `true`
+- `IsOrganizationTrail`: `true`
+- S3 bucket matches your configuration
+
+#### Step 6.5: Verify Log Delivery
+
+Wait 5-10 minutes for CloudTrail to start delivering logs, then verify:
+
+```bash
+# List log files in S3 bucket
+aws s3 ls s3://idp-cloudtrail-logs-<account-id>/AWSLogs/ \
+  --profile idp-management-platform \
+  --recursive \
+  --human-readable
+
+# Check CloudWatch Logs
+aws logs describe-log-streams \
+  --profile idp-management-platform \
+  --log-group-name /aws/cloudtrail/idp-organization-trail \
+  --order-by LastEventTime \
+  --descending \
+  --max-items 5 \
+  --query 'logStreams[*].[logStreamName,lastEventTime]' \
+  --output table
+```
