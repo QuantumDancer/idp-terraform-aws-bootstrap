@@ -31,7 +31,15 @@ Resources:
               StringLike:
                 "aws:PrincipalArn":
                   - !Sub "arn:aws:iam::${ManagementAccountId}:role/aws-reserved/sso.amazonaws.com/${Region}/AWSReservedSSO_OrganizationAdmin_*"
-                  - !Sub "arn:aws:iam::${ManagementAccountId}:role/aws-reserved/sso.amazonaws.com/${Region}/AWSReservedSSO_PlatformEngineer_*"
+          - Sid: AllowAssumeFromLocalAccountSSORoles
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root"
+            Action: sts:AssumeRole
+            Condition:
+              StringLike:
+                "aws:PrincipalArn":
+                  - !Sub "arn:aws:iam::${AWS::AccountId}:role/aws-reserved/sso.amazonaws.com/${Region}/AWSReservedSSO_PlatformEngineer_*"
 
       ManagedPolicyArns:
         - arn:aws:iam::aws:policy/AdministratorAccess
